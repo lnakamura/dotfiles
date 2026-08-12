@@ -1,0 +1,32 @@
+# Global gitleaks config, used by the pre-commit hook in .githooks/.
+#
+# Extends the built-in ruleset rather than replacing it. The additions below
+# cover formats gitleaks 8.30's defaults miss, verified by testing samples
+# against a stock scan.
+
+[extend]
+useDefault = true
+
+# The built-in openai-api-key rule only matches the legacy
+# sk-<20>T3BlbkFJ<20> shape. Current project-scoped keys look nothing like it.
+[[rules]]
+id = "openai-project-key"
+description = "OpenAI project API key (sk-proj-)"
+regex = '''\bsk-proj-[A-Za-z0-9_-]{20,}\b'''
+keywords = ["sk-proj-"]
+
+# Anthropic keys, since they are in the same family of things worth not leaking.
+[[rules]]
+id = "anthropic-api-key"
+description = "Anthropic API key"
+regex = '''\bsk-ant-[A-Za-z0-9_-]{20,}\b'''
+keywords = ["sk-ant-"]
+
+[allowlist]
+description = "Paths that legitimately contain key-shaped strings"
+paths = [
+  '''(^|/)\.gitleaks\.toml$''',
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)yarn\.lock$''',
+  '''(^|/)Gemfile\.lock$''',
+]

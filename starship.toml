@@ -1,0 +1,29 @@
+# Starship prompt.
+#
+# Referenced via $STARSHIP_CONFIG in .zshrc rather than the usual
+# ~/.config/starship.toml, because bootstrap.sh only symlinks top-level
+# dotfiles into $HOME.
+
+add_newline = false
+format = "$directory$git_branch$git_status$character"
+
+[directory]
+# Terminal default foreground, like the old %2~ prompt.
+style = ""
+
+[git_branch]
+# Default symbol is a Nerd Font glyph, which renders as tofu without one.
+# Default format prefixes "on "; this drops it, leaving just the branch.
+symbol = ""
+style = "white"
+format = "[$branch]($style) "
+
+[git_status]
+# The one colour kept: red is the only thing in the prompt carrying a warning.
+style = "red"
+
+[character]
+# Plain on success. Red only when the last command failed, which is the one
+# signal the old oh-my-zsh prompt didn't have and is worth keeping.
+success_symbol = "❯"
+error_symbol = "[❯](red)"

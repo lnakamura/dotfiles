@@ -1,114 +1,113 @@
-#!/bin/bash
+#!/usr/bin/env bash
+#
+# Symlink the dotfiles in this repo into $HOME.
+#
+# Anything already at the destination is moved into a timestamped backup
+# directory rather than deleted, and re-running is safe: files already pointing
+# at this repo are left alone.
+#
+#   ./bootstrap.sh --dry-run   show what would happen, change nothing
+#   ./bootstrap.sh             link the dotfiles
+#   ./bootstrap.sh --brew      also run `brew bundle` against the Brewfile
 
-#-----------------------------------------------------------------------------
-# Functions
-#-----------------------------------------------------------------------------
+set -euo pipefail
 
-# Notice title
+DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKUP_DIR="$HOME/.dotfiles-backup/$(date +%Y%m%d%H%M%S)"
 
-info () {
-  printf "\r  [ \033[00;34m..\033[0m ] $1\n"
+# Repo machinery, not dotfiles. Never linked into $HOME.
+EXCLUDE=(.git .gitignore .gitmodules .github bootstrap.sh Brewfile README.md)
+
+DRY_RUN=false
+RUN_BREW=false
+
+info()    { printf "  \033[00;34m..\033[0m %s\n" "$1"; }
+success() { printf "  \033[00;32mok\033[0m %s\n" "$1"; }
+warn()    { printf "  \033[00;33m!!\033[0m %s\n" "$1"; }
+fail()    { printf "  \033[00;31mfail\033[0m %s\n" "$1"; exit 1; }
+
+usage() {
+  sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^#\s\?//'
+  exit 0
 }
 
-success () {
-  printf "\r\033[2K  [ \033[00;32mOK\033[0m ] $1\n"
-}
-
-fail () {
-  printf "\r\033[2K  [\033[0;31mFAIL\033[0m] $1\n"
-  echo ''
-  exit
-}
-
-backup() {
-  mkdir -p $backupdir
-
-  local files=( $(ls -a) )
-  for file in "${files[@]}"; do
-    in_array $file "${excluded[@]}" || cp -Rf "$HOME/$file" "$backupdir/$file"
-  done
-}
-
-install() {
-  local files=( $(ls -a) )
-  for file in "${files[@]}"; do
-    in_array $file "${excluded[@]}"
-    should_install=$?
-    if [ $should_install -gt 0 ]; then
-      [ -d "$HOME/$file" ] && rm -rf "$HOME/$file"
-      cp -Rf "$file" "$HOME/$file"
-    fi
-  done
-}
-
-in_array() {
-  local hay needle=$1
-  shift
-  for hay; do
-    [[ $hay == $needle ]] && return 0
+is_excluded() {
+  local needle=$1 item
+  for item in "${EXCLUDE[@]}"; do
+    [[ $item == "$needle" ]] && return 0
   done
   return 1
 }
 
+link_file() {
+  local src=$1
+  local name dest
+  name=$(basename "$src")
+  dest="$HOME/$name"
 
-#-----------------------------------------------------------------------------
-# Initialize
-#-----------------------------------------------------------------------------
-
-backupdir="$HOME/.dotfiles-backup/$(date "+%Y%m%d%H%M.%S")"
-excluded=(. .. .git .gitignore bootstrap.sh Brewfile README.md)
-
-
-#-----------------------------------------------------------------------------
-# Install
-#-----------------------------------------------------------------------------
-
-# Backup
-#info "Backup up old files ($backupdir)"
-#backup
-
-# Install
-info "Installing"
-install
-
-
-#-----------------------------------------------------------------------------
-# Homebrew
-#-----------------------------------------------------------------------------
-
-if [ "$(uname -s)" == "Darwin" ]
-then
-  info "installing dependencies"
-
-  # Install and setup homebrew
-  if test ! $(which brew)
-  then
-    echo "  Installing Homebrew for you."
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/master/install.sh)"
+  if [[ -L $dest && $(readlink "$dest") == "$src" ]]; then
+    success "$name (already linked)"
+    return
   fi
 
-  echo "› brew update"
-  brew update
+  if [[ -e $dest || -L $dest ]]; then
+    if $DRY_RUN; then
+      warn "$name would be backed up, then linked"
+    else
+      mkdir -p "$BACKUP_DIR"
+      mv "$dest" "$BACKUP_DIR/$name"
+      warn "$name backed up to ${BACKUP_DIR/#$HOME/\~}"
+    fi
+  fi
 
-  # Run Homebrew through the Brewfile
-  echo "› brew bundle"
-  brew bundle
+  if $DRY_RUN; then
+    info "$name -> ${src/#$HOME/\~} (dry run)"
+  else
+    ln -s "$src" "$dest"
+    success "$name -> ${src/#$HOME/\~}"
+  fi
+}
 
-  echo "› brew cleanup"
-  brew cleanup
+main() {
+  while (($#)); do
+    case $1 in
+      --dry-run) DRY_RUN=true ;;
+      --brew)    RUN_BREW=true ;;
+      -h|--help) usage ;;
+      *)         fail "unknown option: $1" ;;
+    esac
+    shift
+  done
 
-  echo "starting services"
-  brew services start redis
-  brew services start rabbitmq
+  $DRY_RUN && info "DRY RUN - nothing will be changed"
+  info "Linking from ${DOTFILES_DIR/#$HOME/\~}"
 
-  success "dependencies installed"
-fi
+  shopt -s nullglob
+  local entry name
+  for entry in "$DOTFILES_DIR"/.[!.]* "$DOTFILES_DIR"/*; do
+    name=$(basename "$entry")
+    is_excluded "$name" && continue
+    link_file "$entry"
+  done
+  shopt -u nullglob
 
+  if $RUN_BREW; then
+    command -v brew >/dev/null 2>&1 || fail "brew not found; install Homebrew first"
+    if $DRY_RUN; then
+      info "would run: brew bundle --file=$DOTFILES_DIR/Brewfile"
+    else
+      info "brew bundle"
+      brew bundle --file="$DOTFILES_DIR/Brewfile"
+    fi
+  fi
 
-#-----------------------------------------------------------------------------
-# Finished
-#-----------------------------------------------------------------------------
+  echo
+  if $DRY_RUN; then
+    info "Dry run complete. Re-run without --dry-run to apply."
+  else
+    success "Done. Open a new shell to pick up the changes."
+    [[ -d $BACKUP_DIR ]] && info "Replaced files are in ${BACKUP_DIR/#$HOME/\~}"
+  fi
+}
 
-echo ''
-echo '  All installed!'
-exec $SHELL -l
+main "$@"

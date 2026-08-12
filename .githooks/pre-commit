@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+#
+# Global pre-commit hook, wired up via git's core.hooksPath so it applies to
+# every repository on this machine — including ones cloned in future, which is
+# the whole point. Per-repo hook installs are exactly what let an API key reach
+# a pushed repo inside VCR cassettes once already.
+
+set -uo pipefail
+
+# --- secret scan -------------------------------------------------------------
+# --staged looks only at what is about to be committed, so this stays fast.
+# --redact keeps the secret itself out of the terminal and any scrollback.
+if command -v gitleaks >/dev/null 2>&1; then
+  # A repo's own .gitleaks.toml wins if it has one; otherwise use the global
+  # config, which extends the defaults with formats they miss (sk-proj-,
+  # Replicate, Stripe live keys).
+  config_args=()
+  if [[ ! -f .gitleaks.toml && -f "$HOME/.gitleaks.toml" ]]; then
+    config_args=(--config "$HOME/.gitleaks.toml")
+  fi
+
+  if ! gitleaks git --staged --redact --no-banner --log-level error "${config_args[@]}"; then
+    cat >&2 <<'MSG'
+
+COMMIT BLOCKED — gitleaks flagged something that looks like a credential.
+
+  Real secret?     Remove it from the diff. Keep it in ~/.zsh_secrets, an
+                   .envrc, or the keychain — never in a tracked file.
+  False positive?  Add "gitleaks:allow" as a trailing comment on that line,
+                   or record its fingerprint in the repo's .gitleaksignore.
+  Must bypass?     git commit --no-verify   (sparingly, and know why)
+
+MSG
+    exit 1
+  fi
+fi
+
+# --- hand off to a repo-local hook -------------------------------------------
+# Setting core.hooksPath makes git ignore .git/hooks entirely, so any project
+# that installs its own pre-commit (husky, overcommit, lefthook, pre-commit)
+# would silently stop running. Chain to it instead of shadowing it.
+local_hook="$(git rev-parse --absolute-git-dir)/hooks/pre-commit"
+if [[ -x "$local_hook" ]]; then
+  exec "$local_hook" "$@"
+fi

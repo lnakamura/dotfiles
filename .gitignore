@@ -1,0 +1,19 @@
+# Secrets
+.zsh_secrets
+.netrc
+*.pem
+*.key
+
+# Machine-local shell state
+.zsh_history
+.zsh_sessions/
+.zcompdump*
+.zsh-backups/
+.dotfiles-backup/
+
+# Vim scratch
+.viminfo
+*.swp
+
+# macOS
+.DS_Store

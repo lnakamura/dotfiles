@@ -11,24 +11,80 @@
 	ca = commit --amend
 	ci = commit -v
 	co = checkout
-	create-branch = !sh -c 'git push origin HEAD:refs/heads/$1 && git fetch origin && git branch --track $1 origin/$1 && cd . && git checkout $1' -
-	delete-branch = !sh -c 'git push origin :refs/heads/$1 && git remote prune origin && git branch -D $1' -
-	merge-branch = !git checkout master && git merge @{-1}
-	pr = !hub pull-request
-	rebase-origin = !git fetch origin && git rebase origin/master
 	st = status
 	# View the SHA, description, and history graph of the latest 20 commits
 	l = log --pretty=oneline -n 20 --graph
+
+	# Resolve the repo's default branch from origin/HEAD
+	default-branch = "!git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||' | grep . || echo main"
+
+	merge-branch = "!b=$(git default-branch) && git checkout $b && git merge @{-1}"
+	rebase-origin = "!b=$(git default-branch) && git fetch origin && git rebase origin/$b"
+
+	# `hub` is discontinued; gh is its replacement.
+	pr = "!gh pr create"
+
+	# Both predate push.autoSetupRemote below, which makes a plain
+	# `git switch -c foo && git push` do the same thing.
+	create-branch = !sh -c 'git push origin HEAD:refs/heads/$1 && git fetch origin && git branch --track $1 origin/$1 && cd . && git checkout $1' -
+	delete-branch = !sh -c 'git push origin :refs/heads/$1 && git remote prune origin && git branch -D $1' -
 
 [apply]
 	# Detect whitespace errors when applying a patch
 	whitespace = fix
 
 [core]
-	# Use custom `.gitignore` and `.gitattributes`
+	# Use custom `.gitignore`
 	excludesfile = ~/.gitignore
-	attributesfile = ~/.gitattributes
-	editor = vim
+	editor = subl -w
+	quotepath = false
+	pager = delta
+	# Global hooks, so every repo — including ones cloned later — gets the
+	# gitleaks pre-commit scan without any per-repo setup. Note this makes git
+	# ignore .git/hooks entirely; the hook chains to a repo-local pre-commit
+	# if one exists.
+	hooksPath = ~/.githooks
+
+[interactive]
+	diffFilter = delta --color-only
+
+[delta]
+	navigate = true
+	line-numbers = true
+
+[merge]
+	# zdiff3 puts the common ancestor in conflict markers, so you can see what
+	# each side actually changed rather than just the two results.
+	conflictstyle = zdiff3
+
+[init]
+	defaultBranch = main
+
+[push]
+	default = simple
+	autoSetupRemote = true
+
+[pull]
+	# Refuse to auto-merge when branches have diverged; rebase or merge on
+	# purpose instead of silently creating a merge commit.
+	ff = only
+
+[fetch]
+	# Drop local refs for branches deleted on the remote.
+	prune = true
+
+[rerere]
+	# Remember how a conflict was resolved and reapply it next time.
+	enabled = true
+
+[diff]
+	# Produces noticeably more readable diffs than the default Myers algorithm.
+	algorithm = histogram
+	colorMoved = default
+
+[branch]
+	# Most recently committed branches first in `git branch`.
+	sort = -committerdate
 
 [color]
 	# Use colors in Git commands that are capable of colored output when outputting to the terminal
@@ -50,11 +106,10 @@
 	# Include summaries of merged commits in newly created merge commit messages
 	log = true
 
-# Use `origin` as the default remote on the `master` branch in all cases
-[branch "master"]
-	remote = origin
-	merge = refs/heads/master
-
-[push]
-	default = matching
-
+[filter "lfs"]
+	process = git-lfs filter-process
+	required = true
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+[credential "https://git.heroku.com"]
+	helper = !heroku git:credentials

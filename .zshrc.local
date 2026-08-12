@@ -1,25 +1,70 @@
-export NODE_PATH=/usr/local/lib/node_modules
-export GOROOT=/usr/local/opt/go/libexec
-export GOPATH=$HOME/.go
-export PYENV_ROOT=/usr/local/var/pyenv
-export PATH=$PATH:$GOPATH/bin
-export PATH=$PATH:$GOROOT/bin
-export PATH=$PATH:/Applications/Postgres.app/Contents/Versions/latest/bin
+# NVM (lazy: sourcing nvm.sh eagerly costs ~500ms per shell)
 export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh" # This loads nvm
 
-# pyenv
-if which pyenv > /dev/null; then eval "$(pyenv init -)"; fi
-if which pyenv-virtualenv-init > /dev/null; then eval "$(pyenv virtualenv-init -)"; fi
+# Put the default Node on PATH by reading nvm's alias files directly, so node/npm
+# are available immediately without paying for nvm.sh.
+_nvm_prime_path() {
+  local target=""
+  [[ -r "$NVM_DIR/alias/default" ]] && target=$(<"$NVM_DIR/alias/default")
 
-# This loads RVM into a shell session.
-[[ -s "$HOME/.rvm/scripts/rvm" ]] && . "$HOME/.rvm/scripts/rvm"
+  # Follow alias indirection, e.g. lts/* -> lts/krypton -> v24.18.0
+  while [[ "$target" == lts/* && -r "$NVM_DIR/alias/$target" ]]; do
+    target=$(<"$NVM_DIR/alias/$target")
+  done
 
-# Disable ZSH autocorrect
-unsetopt correct
+  local dir
+  if [[ "$target" == v* && -d "$NVM_DIR/versions/node/$target" ]]; then
+    dir="$NVM_DIR/versions/node/$target"
+  else
+    # "node"/"stable"/unresolvable: fall back to the highest installed version
+    local -a installed=( "$NVM_DIR"/versions/node/v*(N/n) )
+    (( $#installed )) && dir="${installed[-1]}"
+  fi
 
-# Docker
-# eval "$(docker-machine env default)"
+  if [[ -n "$dir" ]]; then
+    path=( "$dir/bin" $path )
+    export NVM_BIN="$dir/bin" NVM_INC="$dir/include/node"
+  fi
+}
+_nvm_prime_path
+unfunction _nvm_prime_path
 
-# Yarn https://yarnpkg.com
-# export PATH="$PATH:`yarn global bin`"
+# Load real nvm only when it's actually invoked. --no-use skips the version
+# re-resolution that PATH priming above already handled.
+nvm() {
+  unfunction nvm
+  [[ -s "$NVM_DIR/nvm.sh" ]] && source "$NVM_DIR/nvm.sh" --no-use
+  [[ -s "$NVM_DIR/bash_completion" ]] && source "$NVM_DIR/bash_completion"
+  nvm "$@"
+}
+
+# mise
+(( ${+commands[mise]} )) && eval "$(mise activate zsh)"
+
+# direnv
+eval "$(direnv hook zsh)"
+
+# Android SDK. Deliberately uses Android Studio's own platform-tools rather
+# than the android-platform-tools cask: two adb binaries on one machine fight
+# over the adb server and repeatedly kill each other's. scrcpy needs adb on
+# PATH, and ANDROID_HOME is what Gradle and the Android toolchain look for.
+if [[ -d "$HOME/Library/Android/sdk" ]]; then
+  export ANDROID_HOME="$HOME/Library/Android/sdk"
+  path=( "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/emulator" $path )
+fi
+
+# API keys, kept out of the dotfiles repo (which is public).
+[[ -f ~/.zsh_secrets ]] && source ~/.zsh_secrets
+
+export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
+
+export PYENV_ROOT="$HOME/.pyenv"
+export PATH="$PYENV_ROOT/bin:$PATH"
+
+if command -v pyenv >/dev/null 2>&1; then
+  eval "$(pyenv init --path)"
+fi
+
+if command -v pyenv-virtualenv-init >/dev/null 2>&1; then
+  eval "$(pyenv virtualenv-init -)"
+fi
